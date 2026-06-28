@@ -66,6 +66,15 @@ if glfw.found()
       c_args: '-DUSE_D3D11',
     )
   endif
+
+  if components.get('metal', false)
+    conf_demos.set('HAVE_GLFW_METAL', true)
+    apis += static_library('glfw-metal',
+      dependencies: [libplacebo, glfw, metal_frameworks],
+      sources: 'window_glfw.c',
+      c_args: '-DUSE_METAL',
+    )
+  endif
 endif
 
 if sdl.found()
@@ -96,7 +105,7 @@ configure_file(
 if apis.length() == 0
   warning('Demos enabled but no supported combination of windowing system ' +
           'and graphical APIs was found. Demo programs require either GLFW or ' +
-          'SDL and either Vulkan or OpenGL to function.')
+          'SDL and either Vulkan, OpenGL or Metal to function.')
 else
 
   additional_dep = []

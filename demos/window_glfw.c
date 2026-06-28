@@ -1,7 +1,7 @@
 // License: CC0 / Public Domain
 
-#if defined(USE_GL) + defined(USE_VK) + defined(USE_D3D11) != 1
-#error Specify exactly one of -DUSE_GL, -DUSE_VK or -DUSE_D3D11 when compiling!
+#if defined(USE_GL) + defined(USE_VK) + defined(USE_D3D11) + defined(USE_METAL) != 1
+#error Specify exactly one of -DUSE_GL, -DUSE_VK, -DUSE_D3D11 or -DUSE_METAL when compiling!
 #endif
 
 #include <string.h>
@@ -9,6 +9,20 @@
 
 #include "common.h"
 #include "window.h"
+
+#ifdef USE_METAL
+#if !defined(__APPLE__)
+#error USE_METAL is only supported on macOS
+#endif
+
+#include <objc/message.h>
+#include <objc/runtime.h>
+
+#include <libplacebo/metal.h>
+#define IMPL win_impl_glfw_metal
+#define IMPL_NAME "GLFW (metal)"
+#define IMPL_TAG "glfw-metal"
+#endif
 
 #ifdef USE_VK
 #define VK_NO_PROTOTYPES
@@ -34,6 +48,11 @@
 #endif
 
 #include <GLFW/glfw3.h>
+
+#ifdef USE_METAL
+#define GLFW_EXPOSE_NATIVE_COCOA
+#include <GLFW/glfw3native.h>
+#endif
 
 #if defined(USE_GL) && defined(HAVE_EGL)
 #define GLFW_EXPOSE_NATIVE_EGL
@@ -69,6 +88,10 @@ struct window_pos {
 struct priv {
     struct window w;
     GLFWwindow *win;
+
+#ifdef USE_METAL
+    pl_metal metal;
+#endif
 
 #ifdef USE_VK
     VkSurfaceKHR surf;
@@ -163,6 +186,43 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL get_vk_proc_addr(VkInstance inst
 }
 #endif
 
+#ifdef USE_METAL
+static void *glfw_get_metal_layer(GLFWwindow *win, bool alpha)
+{
+    id nswin = glfwGetCocoaWindow(win);
+    if (!nswin)
+        return NULL;
+
+    id content_view = ((id (*)(id, SEL)) objc_msgSend)(nswin,
+                                                        sel_registerName("contentView"));
+    if (!content_view)
+        return NULL;
+
+    id metal_layer = ((id (*)(id, SEL)) objc_msgSend)((id) objc_getClass("CAMetalLayer"),
+                                                       sel_registerName("layer"));
+    if (!metal_layer)
+        return NULL;
+
+    ((void (*)(id, SEL, BOOL)) objc_msgSend)(content_view,
+                                              sel_registerName("setWantsLayer:"),
+                                              YES);
+    ((void (*)(id, SEL, id)) objc_msgSend)(content_view,
+                                           sel_registerName("setLayer:"),
+                                           metal_layer);
+    ((void (*)(id, SEL, BOOL)) objc_msgSend)(metal_layer,
+                                              sel_registerName("setOpaque:"),
+                                              alpha ? NO : YES);
+
+    double scale = ((double (*)(id, SEL)) objc_msgSend)(nswin,
+                                                         sel_registerName("backingScaleFactor"));
+    ((void (*)(id, SEL, double)) objc_msgSend)(metal_layer,
+                                                sel_registerName("setContentsScale:"),
+                                                scale);
+
+    return metal_layer;
+}
+#endif
+
 static struct window *glfw_create(pl_log log, const struct window_params *params)
 {
     struct priv *p = calloc(1, sizeof(struct priv));
@@ -189,6 +249,10 @@ static struct window *glfw_create(pl_log log, const struct window_params *params
 #ifdef USE_D3D11
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 #endif // USE_D3D11
+
+#ifdef USE_METAL
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+#endif // USE_METAL
 
 #ifdef USE_GL
     struct {
@@ -253,6 +317,31 @@ static struct window *glfw_create(pl_log log, const struct window_params *params
     glfwSetWindowCloseCallback(p->win, close_cb);
     glfwSetScrollCallback(p->win, scroll_cb);
     glfwSetDropCallback(p->win, drop_cb);
+
+#ifdef USE_METAL
+    void *metal_layer = glfw_get_metal_layer(p->win, params->alpha);
+    if (!metal_layer) {
+        fprintf(stderr, "GLFW: Failed creating CAMetalLayer\n");
+        goto error;
+    }
+
+    p->metal = pl_metal_create(log, NULL);
+    if (!p->metal) {
+        fprintf(stderr, "libplacebo: Failed creating metal device\n");
+        goto error;
+    }
+
+    p->w.swapchain = pl_metal_create_swapchain(p->metal, pl_metal_swapchain_params(
+        .layer = metal_layer,
+        .maximum_drawables = 3,
+    ));
+    if (!p->w.swapchain) {
+        fprintf(stderr, "libplacebo: Failed creating metal swapchain\n");
+        goto error;
+    }
+
+    p->w.gpu = p->metal->gpu;
+#endif // USE_METAL
 
 #ifdef USE_VK
     VkResult err;
@@ -374,6 +463,10 @@ static void glfw_destroy(struct window **window)
         return;
 
     pl_swapchain_destroy(&p->w.swapchain);
+
+#ifdef USE_METAL
+    pl_metal_destroy(&p->metal);
+#endif
 
 #ifdef USE_VK
     pl_vulkan_destroy(&p->vk);

@@ -69,4 +69,5 @@ enum {
     CACHE_KEY_VK_PIPE   = UINT64_C(0x4bdab2817ad02ad4), // VkPipelineCache
     CACHE_KEY_GL_PROG   = UINT64_C(0x4274c309f4f0477b), // GL_ARB_get_program_binary
     CACHE_KEY_D3D_DXBC  = UINT64_C(0x5c9e6f43ec73f787), // DXBC bytecode
+    CACHE_KEY_METAL_MSL = UINT64_C(0x3a8c6f2d1e5b4097), // Metal MSL source strings
 };

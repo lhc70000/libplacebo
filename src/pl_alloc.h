@@ -133,7 +133,7 @@ char *pl_strndup0(void *parent, const char *str, size_t size);
         size_t _avail = pl_get_size((arr).elem) / sizeof((arr).elem[0]);        \
         if (_avail < 10) {                                                      \
             PL_ARRAY_REALLOC(parent, arr, 10);                                  \
-        } else if ((arr).num == _avail) {                                       \
+        } else if ((size_t)(arr).num == _avail) {                                       \
             PL_ARRAY_REALLOC(parent, arr, (arr).num * 1.5);                     \
         } else {                                                                \
             assert((arr).elem);                                                 \

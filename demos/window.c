@@ -10,6 +10,7 @@
 #include <timeapi.h>
 #endif
 
+extern const struct window_impl win_impl_glfw_metal;
 extern const struct window_impl win_impl_glfw_vk;
 extern const struct window_impl win_impl_glfw_gl;
 extern const struct window_impl win_impl_glfw_d3d11;
@@ -17,6 +18,9 @@ extern const struct window_impl win_impl_sdl_vk;
 extern const struct window_impl win_impl_sdl_gl;
 
 static const struct window_impl *win_impls[] = {
+#ifdef HAVE_GLFW_METAL
+    &win_impl_glfw_metal,
+#endif
 #ifdef HAVE_GLFW_VULKAN
     &win_impl_glfw_vk,
 #endif
